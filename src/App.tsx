@@ -1,0 +1,276 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { UiNode, findById, updateById } from './types/UiNode'
+import { parseXml, serializeXml } from './lib/xmlParser'
+import { parseResolution } from './lib/coordinator'
+import { clearImgCache } from './lib/imgLoader'
+import Toolbar from './components/Toolbar'
+import NodeTree from './components/NodeTree'
+import Canvas from './components/Canvas'
+import PropertiesPanel from './components/PropertiesPanel'
+
+interface Snapshot {
+  rootNode: UiNode
+  confAttrs: Record<string, string>
+}
+
+export default function App() {
+  const [filePath, setFilePath] = useState<string | null>(null)
+  const [resolution, setResolution] = useState<{ w: number; h: number } | null>(null)
+  const [rootNode, setRootNode] = useState<UiNode | null>(null)
+  const [confAttrs, setConfAttrs] = useState<Record<string, string>>({})
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [tool, setTool] = useState<'move' | 'select'>('move')
+  const [history, setHistory] = useState<Snapshot[]>([])
+  const [historyIndex, setHistoryIndex] = useState(-1)
+  const [zoom, setZoom] = useState(1)
+  const [gridSize, setGridSize] = useState(1)
+  const [imageCache, setImageCache] = useState<Record<string, string>>({})
+  const [resourceBasePath, setResourceBasePath] = useState('C:\\Linh\\TDK\\gameres_mobile')
+  const [saveSuccess, setSaveSuccess] = useState(false)
+  const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // ── Pending image loads ────────────────────────────────────────────────────
+  const imagePendingRef = useRef(new Set<string>())
+  // Refs to always have latest rootNode/confAttrs for commitHistory
+  const rootNodeRef = useRef<UiNode | null>(null)
+  const confAttrsRef = useRef<Record<string, string>>({})
+  useEffect(() => { rootNodeRef.current = rootNode }, [rootNode])
+  useEffect(() => { confAttrsRef.current = confAttrs }, [confAttrs])
+
+  // ── History ────────────────────────────────────────────────────────────────
+  const undo = useCallback(() => {
+    setHistoryIndex((i) => {
+      if (i <= 0) return i
+      const snap = history[i - 1]
+      setRootNode(snap.rootNode)
+      setConfAttrs(snap.confAttrs)
+      return i - 1
+    })
+  }, [history])
+
+  const redo = useCallback(() => {
+    setHistoryIndex((i) => {
+      if (i >= history.length - 1) return i
+      const snap = history[i + 1]
+      setRootNode(snap.rootNode)
+      setConfAttrs(snap.confAttrs)
+      return i + 1
+    })
+  }, [history])
+
+  // ── Node update (live, no history push) ───────────────────────────────────
+  const updateNode = useCallback(
+    (id: string, updater: (n: UiNode) => UiNode) => {
+      setRootNode((prev) => (prev ? updateById(prev, id, updater) : prev))
+    },
+    []
+  )
+
+  // ── Batch update multiple nodes (for multi-drag) ───────────────────────────
+  const batchUpdateNodes = useCallback(
+    (updates: Array<{ id: string; x: number; y: number }>) => {
+      setRootNode((prev) => {
+        if (!prev) return prev
+        let next = prev
+        for (const { id, x, y } of updates) {
+          next = updateById(next, id, (n) => ({
+            ...n,
+            attrs: { ...n.attrs, X: String(x), Y: String(y) },
+          }))
+        }
+        return next
+      })
+    },
+    []
+  )
+
+  // ── Multi-select ───────────────────────────────────────────────────────────
+  const selectMultiple = useCallback((ids: string[]) => {
+    setSelectedIds(ids)
+    setSelectedId(ids[0] ?? null)
+  }, [])
+
+  // ── Commit drag / resize / property edit to history ───────────────────────
+  const commitHistory = useCallback(() => {
+    const current = rootNodeRef.current
+    const currentAttrs = confAttrsRef.current
+    if (!current) return
+    setHistory((prev) => {
+      const trimmed = prev.slice(0, historyIndex + 1)
+      return [...trimmed, { rootNode: current, confAttrs: currentAttrs }]
+    })
+    setHistoryIndex((i) => i + 1)
+  }, [historyIndex])
+
+  // ── Image cache update ────────────────────────────────────────────────────
+  const cacheImage = useCallback((key: string, dataUrl: string) => {
+    setImageCache((prev) => ({ ...prev, [key]: dataUrl }))
+  }, [])
+
+  // ── Open file ─────────────────────────────────────────────────────────────
+  const openFile = useCallback(async () => {
+    const result = await window.electronAPI.openFile()
+    if (!result) return
+    try {
+      const { rootNode: parsed, confAttrs: attrs } = parseXml(result.content)
+      const res = parseResolution(result.filePath)
+      clearImgCache()
+      imagePendingRef.current.clear()
+      setFilePath(result.filePath)
+      setResolution(res)
+      setRootNode(parsed)
+      setConfAttrs(attrs)
+      setSelectedId(null)
+      setHistory([{ rootNode: parsed, confAttrs: attrs }])
+      setHistoryIndex(0)
+      setImageCache({})
+    } catch (err) {
+      alert('Failed to parse XML: ' + (err as Error).message)
+    }
+  }, [])
+
+  // ── Save file ─────────────────────────────────────────────────────────────
+  const triggerSaveSuccess = useCallback(() => {
+    setSaveSuccess(true)
+    if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current)
+    saveSuccessTimerRef.current = setTimeout(() => setSaveSuccess(false), 3000)
+  }, [])
+
+  const saveFile = useCallback(async () => {
+    if (!rootNode) return
+    const xml = serializeXml(rootNode, confAttrs)
+    const saved = await window.electronAPI.saveFile(filePath ?? '', xml)
+    if (saved) { setFilePath(saved); triggerSaveSuccess() }
+  }, [rootNode, confAttrs, filePath, triggerSaveSuccess])
+  // ── Save As ───────────────────────────────────────────────────────────────
+  const saveFileAs = useCallback(async () => {
+    if (!rootNode) return
+    const xml = serializeXml(rootNode, confAttrs)
+    // Pass empty string so the main process always opens a Save dialog
+    const saved = await window.electronAPI.saveFile('', xml)
+    if (saved) { setFilePath(saved); triggerSaveSuccess() }
+  }, [rootNode, confAttrs, triggerSaveSuccess])
+  // ── Menu IPC ──────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const off1 = window.electronAPI.onMenuOpen(openFile)
+    const off2 = window.electronAPI.onMenuSave(saveFile)
+    const off3 = window.electronAPI.onMenuSaveAs(saveFileAs)
+    const off4 = window.electronAPI.onMenuUndo(undo)
+    const off5 = window.electronAPI.onMenuRedo(redo)
+    return () => { off1(); off2(); off3(); off4(); off5() }
+  }, [openFile, saveFile, saveFileAs, undo, redo])
+
+  // ── Keyboard shortcuts ────────────────────────────────────────────────────
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo() }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'y') { e.preventDefault(); redo() }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'S') { e.preventDefault(); saveFileAs() }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 's') { e.preventDefault(); saveFile() }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); openFile() }
+      // Tool shortcuts (no modifier)
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+        if (e.key === 'm' || e.key === 'M') setTool('move')
+        if (e.key === 's' || e.key === 'S') setTool('select')
+      }
+      // Arrow key nudge
+      if (selectedId && rootNode && !e.ctrlKey) {
+        const delta = e.shiftKey ? 10 : 1
+        let dx = 0, dy = 0
+        if (e.key === 'ArrowLeft')  { dx = -delta; e.preventDefault() }
+        if (e.key === 'ArrowRight') { dx =  delta; e.preventDefault() }
+        if (e.key === 'ArrowUp')    { dy = -delta; e.preventDefault() }
+        if (e.key === 'ArrowDown')  { dy =  delta; e.preventDefault() }
+        if (dx !== 0 || dy !== 0) {
+          updateNode(selectedId, (n) => ({
+            ...n,
+            attrs: {
+              ...n.attrs,
+              X: String((parseFloat(n.attrs.X ?? '0') || 0) + dx),
+              Y: String((parseFloat(n.attrs.Y ?? '0') || 0) + dy),
+            },
+          }))
+        }
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [undo, redo, saveFile, saveFileAs, openFile, selectedId, rootNode, updateNode])
+
+  const selectedNode = selectedId && rootNode ? findById(rootNode, selectedId) : null
+
+  // ── Toggle comment state ─────────────────────────────────────────────────
+  const toggleComment = useCallback((id: string) => {
+    setRootNode((prev) => {
+      if (!prev) return prev
+      const next = updateById(prev, id, (n) => ({ ...n, commented: !n.commented }))
+      // Snapshot for undo — confAttrs won't change, so read from ref
+      setHistory((h) => {
+        const trimmed = h.slice(0, historyIndex + 1)
+        return [...trimmed, { rootNode: next, confAttrs: confAttrsRef.current }]
+      })
+      setHistoryIndex((i) => i + 1)
+      return next
+    })
+  }, [historyIndex])
+
+  return (
+    <div className="app-layout">
+      <Toolbar
+        tool={tool}
+        onToolChange={setTool}
+        filePath={filePath}
+        resolution={resolution}
+        zoom={zoom}
+        gridSize={gridSize}
+        canUndo={historyIndex > 0}
+        canRedo={historyIndex < history.length - 1}
+        resourceBasePath={resourceBasePath}
+        onOpen={openFile}
+        onSave={saveFile}
+        onSaveAs={saveFileAs}
+        saveSuccess={saveSuccess}
+        onUndo={undo}
+        onRedo={redo}
+        onZoomChange={setZoom}
+        onGridChange={setGridSize}
+        onBasePathChange={setResourceBasePath}
+      />
+      <div className="app-body">
+        <NodeTree
+          rootNode={rootNode}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+        />
+        <Canvas
+          rootNode={rootNode}
+          resolution={resolution}
+          selectedId={selectedId}
+          zoom={zoom}
+          gridSize={gridSize}
+          imageCache={imageCache}
+          resourceBasePath={resourceBasePath}
+          onSelect={(id) => { setSelectedId(id); setSelectedIds(id ? [id] : []) }}
+          onNodeUpdate={updateNode}
+          onBatchNodeUpdate={batchUpdateNodes}
+          onCommit={commitHistory}
+          onImageLoaded={cacheImage}
+          onZoomChange={setZoom}
+          tool={tool}
+          selectedIds={selectedIds}
+          onSelectMultiple={selectMultiple}
+        />
+        <PropertiesPanel
+          node={selectedNode}
+          resourceBasePath={resourceBasePath}
+          imageCache={imageCache}
+          onUpdate={(id, updater) => { updateNode(id, updater); }}
+          onCommit={commitHistory}
+          onImageLoaded={cacheImage}
+          onToggleComment={toggleComment}
+        />
+      </div>
+    </div>
+  )
+}
