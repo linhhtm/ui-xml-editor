@@ -3,10 +3,13 @@ import { UiNode, findById, updateById } from './types/UiNode'
 import { parseXml, serializeXml } from './lib/xmlParser'
 import { parseResolution } from './lib/coordinator'
 import { clearImgCache } from './lib/imgLoader'
+import { loadFontDefs, FontDefMap } from './lib/fontLoader'
+import { loadLangMap, LangMap } from './lib/langLoader'
 import Toolbar from './components/Toolbar'
 import NodeTree from './components/NodeTree'
 import Canvas from './components/Canvas'
 import PropertiesPanel from './components/PropertiesPanel'
+import ImageConverter from './components/ImageConverter'
 
 interface Snapshot {
   rootNode: UiNode
@@ -27,7 +30,10 @@ export default function App() {
   const [gridSize, setGridSize] = useState(1)
   const [imageCache, setImageCache] = useState<Record<string, string>>({})
   const [resourceBasePath, setResourceBasePath] = useState('C:\\Linh\\TDK\\gameres_mobile')
+  const [fontDefs, setFontDefs] = useState<FontDefMap>({})
+  const [langMap, setLangMap] = useState<LangMap>({})
   const [saveSuccess, setSaveSuccess] = useState(false)
+  const [showConverter, setShowConverter] = useState(false)
   const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // ── Pending image loads ────────────────────────────────────────────────────
@@ -125,10 +131,42 @@ export default function App() {
       setHistory([{ rootNode: parsed, confAttrs: attrs }])
       setHistoryIndex(0)
       setImageCache({})
+      // Derive the resource base path: walk up from the XML until we find the folder containing 'conf'
+      const parts = result.filePath.replace(/\\/g, '/').split('/')
+      const confIdx = parts.lastIndexOf('conf')
+      const dir = confIdx > 0
+        ? parts.slice(0, confIdx).join('\\')
+        : result.filePath.replace(/[/\\][^/\\]+$/, '')
+      setResourceBasePath(dir)
+      // Load font definitions and lang strings for the new resource path
+      loadFontDefs(dir).then(setFontDefs)
+      loadLangMap(dir).then(setLangMap)
     } catch (err) {
       alert('Failed to parse XML: ' + (err as Error).message)
     }
   }, [])
+
+  // ── Refresh file (reload from disk) ───────────────────────────────────────
+  const refreshFile = useCallback(async () => {
+    if (!filePath) return
+    try {
+      const result = await window.electronAPI.openFile(filePath)
+      if (!result) return
+      const { rootNode: parsed, confAttrs: attrs } = parseXml(result.content)
+      const res = parseResolution(result.filePath)
+      clearImgCache()
+      imagePendingRef.current.clear()
+      setResolution(res)
+      setRootNode(parsed)
+      setConfAttrs(attrs)
+      setSelectedId(null)
+      setHistory([{ rootNode: parsed, confAttrs: attrs }])
+      setHistoryIndex(0)
+      setImageCache({})
+    } catch (err) {
+      alert('Failed to reload XML: ' + (err as Error).message)
+    }
+  }, [filePath])
 
   // ── Save file ─────────────────────────────────────────────────────────────
   const triggerSaveSuccess = useCallback(() => {
@@ -226,8 +264,8 @@ export default function App() {
         gridSize={gridSize}
         canUndo={historyIndex > 0}
         canRedo={historyIndex < history.length - 1}
-        resourceBasePath={resourceBasePath}
         onOpen={openFile}
+        onRefresh={refreshFile}
         onSave={saveFile}
         onSaveAs={saveFileAs}
         saveSuccess={saveSuccess}
@@ -235,7 +273,7 @@ export default function App() {
         onRedo={redo}
         onZoomChange={setZoom}
         onGridChange={setGridSize}
-        onBasePathChange={setResourceBasePath}
+        onOpenConverter={() => setShowConverter(true)}
       />
       <div className="app-body">
         <NodeTree
@@ -251,6 +289,8 @@ export default function App() {
           gridSize={gridSize}
           imageCache={imageCache}
           resourceBasePath={resourceBasePath}
+          fontDefs={fontDefs}
+          langMap={langMap}
           onSelect={(id) => { setSelectedId(id); setSelectedIds(id ? [id] : []) }}
           onNodeUpdate={updateNode}
           onBatchNodeUpdate={batchUpdateNodes}
@@ -265,12 +305,14 @@ export default function App() {
           node={selectedNode}
           resourceBasePath={resourceBasePath}
           imageCache={imageCache}
+          fontDefs={fontDefs}
           onUpdate={(id, updater) => { updateNode(id, updater); }}
           onCommit={commitHistory}
           onImageLoaded={cacheImage}
           onToggleComment={toggleComment}
         />
       </div>
+      <ImageConverter open={showConverter} onClose={() => setShowConverter(false)} />
     </div>
   )
 }

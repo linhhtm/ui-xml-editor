@@ -1,12 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  openFile: () => ipcRenderer.invoke('dialog:openFile'),
+  openFile: (filePath?: string) => ipcRenderer.invoke('dialog:openFile', filePath),
   saveFile: (filePath: string, content: string) =>
     ipcRenderer.invoke('dialog:saveFile', { filePath, content }),
   pickImg: () => ipcRenderer.invoke('dialog:pickImg'),
   loadImg: (imgRelPath: string, basePath: string) =>
     ipcRenderer.invoke('img:load', { imgRelPath, basePath }),
+  readTextFile: (absPath: string) =>
+    ipcRenderer.invoke('fs:readTextFile', absPath),
 
   onMenuOpen: (cb: () => void) => {
     ipcRenderer.on('menu:open', cb)
@@ -28,4 +30,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('menu:redo', cb)
     return () => ipcRenderer.removeListener('menu:redo', cb)
   },
+
+  // ── Image Converter ──────────────────────────────────────────────────────
+  converterPickFiles: (filter: 'png' | 'img') =>
+    ipcRenderer.invoke('converter:pickFiles', filter),
+  converterPngToImgBatch: (pngPaths: string[]) =>
+    ipcRenderer.invoke('converter:pngToImgBatch', pngPaths),
+  converterImgToPngBatch: (imgPaths: string[]) =>
+    ipcRenderer.invoke('converter:imgToPngBatch', imgPaths),
+  converterImgToPngBase64Batch: (imgPaths: string[]) =>
+    ipcRenderer.invoke('converter:imgToPngBase64Batch', imgPaths),
+  converterReadFilesAsBase64: (filePaths: string[]) =>
+    ipcRenderer.invoke('converter:readFilesAsBase64', filePaths),
+  converterSaveResizedAndConvert: (
+    items: { originalPath: string; pngName: string; pngBase64: string }[]
+  ) => ipcRenderer.invoke('converter:saveResizedAndConvert', items),
 })

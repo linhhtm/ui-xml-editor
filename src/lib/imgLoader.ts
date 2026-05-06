@@ -3,15 +3,26 @@
 declare global {
   interface Window {
     electronAPI: {
-      openFile: () => Promise<{ filePath: string; content: string } | null>
+      openFile: (filePath?: string) => Promise<{ filePath: string; content: string } | null>
       saveFile: (filePath: string, content: string) => Promise<string | null>
       pickImg: () => Promise<string | null>
       loadImg: (imgRelPath: string, basePath: string) => Promise<string | null>
+      readTextFile: (absPath: string) => Promise<string | null>
       onMenuOpen: (cb: () => void) => () => void
       onMenuSave: (cb: () => void) => () => void
       onMenuSaveAs: (cb: () => void) => () => void
       onMenuUndo: (cb: () => void) => () => void
       onMenuRedo: (cb: () => void) => () => void
+      // ── Image Converter ────────────────────────────────────────────────────
+      converterPickFiles: (filter: 'png' | 'img') => Promise<{ path: string; name: string }[]>
+      converterPngToImgBatch: (pngPaths: string[]) => Promise<{ log: string[]; failed: string[] }>
+      converterImgToPngBatch: (imgPaths: string[]) => Promise<{ log: string[]; failed: string[] }>
+      converterImgToPngBase64Batch: (imgPaths: string[]) => Promise<
+        | { ok: true; items: { originalPath: string; pngName: string; base64: string }[] }
+        | { ok: false; error: string }
+      >
+      converterReadFilesAsBase64: (filePaths: string[]) => Promise<{ path: string; name: string; base64: string }[]>
+      converterSaveResizedAndConvert: (items: { originalPath: string; pngName: string; pngBase64: string }[]) => Promise<{ log: string[]; failed: string[] }>
     }
   }
 }

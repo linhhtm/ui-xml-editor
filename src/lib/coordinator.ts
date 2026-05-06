@@ -14,16 +14,8 @@ export function parseResolution(filePath: string): Resolution | null {
 
 // ── Screen position computation ───────────────────────────────────────────────
 //
-// Formula (from formula.md):
-//   DefaultProject "X" = right edge of the panel in the game viewport.
-//   panelLeft  = DefaultProject.X  - DefaultProject.W
-//   panelTop   = DefaultProject.Y
-//
-//   Child.screenX = panelLeft + Child.X
-//   Child.screenY = panelTop  + Child.Y
-//
-// For nested nodes beyond DefaultProject, children are positioned relative
-// to their immediate parent's screen position.
+// DefaultProject X,Y = top-left position in the game viewport directly.
+// Children are positioned relative to their parent's screen top-left origin.
 
 export interface ScreenRect {
   x: number
@@ -34,7 +26,7 @@ export interface ScreenRect {
 
 /**
  * Compute the screen rect of the root KmUiNode (DefaultProject).
- * X is treated as the RIGHT edge per the formula.
+ * X and Y are the top-left position directly (same as children).
  */
 export function rootScreenRect(
   xmlX: number,
@@ -42,7 +34,7 @@ export function rootScreenRect(
   xmlW: number,
   xmlH: number
 ): ScreenRect {
-  return { x: xmlX - xmlW, y: xmlY, w: xmlW, h: xmlH }
+  return { x: xmlX, y: xmlY, w: xmlW, h: xmlH }
 }
 
 /**

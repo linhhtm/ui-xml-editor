@@ -1,10 +1,13 @@
+import { useState, useRef, useEffect } from 'react'
 import { UiNode, nodeColor } from '../types/UiNode'
 import { loadImg } from '../lib/imgLoader'
+import { FontDefMap } from '../lib/fontLoader'
 
 interface PropsPanelProps {
   node: UiNode | null
   resourceBasePath: string
   imageCache: Record<string, string>
+  fontDefs: FontDefMap
   onUpdate: (id: string, updater: (n: UiNode) => UiNode) => void
   onCommit: () => void
   onImageLoaded: (key: string, dataUrl: string) => void
@@ -18,9 +21,11 @@ const TEXT_ATTRS = ['TEXT', 'ALIGN', 'VALIGN', 'LINE_INTERVAL', 'TRANPARENT']
 const INTERACTION_ATTRS = ['HINT', 'BEGIN', 'STOP']
 const IDENTITY_ATTRS = ['Name']
 const SKIP_ATTRS = new Set([...POS_SIZE, ...IMG_ATTRS, ...TEXT_ATTRS, ...INTERACTION_ATTRS, ...IDENTITY_ATTRS])
+// Elements that always show the Text section even when TEXT attr is absent
+const TEXT_CAPABLE_TAGS = new Set(['KmUiLabel', 'KmUiButton', 'KmUiCheck', 'KmUiEdit', 'KmUiComboBox'])
 
 export default function PropertiesPanel({
-  node, resourceBasePath, imageCache, onUpdate, onCommit, onImageLoaded, onToggleComment,
+  node, resourceBasePath, imageCache, fontDefs, onUpdate, onCommit, onImageLoaded, onToggleComment,
 }: PropsPanelProps) {
   if (!node) {
     return (
@@ -155,7 +160,7 @@ export default function PropertiesPanel({
       </div>
 
       {/* Text */}
-      {(TEXT_ATTRS.some((k) => node.attrs[k] !== undefined)) && (
+      {(TEXT_CAPABLE_TAGS.has(node.tagName) || TEXT_ATTRS.some((k) => node.attrs[k] !== undefined)) && (
         <div className="props-section">
           <div className="props-section-title">Text</div>
           {TEXT_ATTRS.filter((k) => k in node.attrs || k === 'TEXT' || k === 'ALIGN').map((k) => (
@@ -217,8 +222,49 @@ export default function PropertiesPanel({
           <div className="props-section-title">
             Font — {font.attrs.Name ?? ''}
           </div>
+
+          {/* FONT preset dropdown */}
+          <div className="prop-row">
+            <span className="prop-label">FONT</span>
+            <FontSelect
+              value={font.attrs.FONT ?? ''}
+              options={Object.keys(fontDefs)}
+              onChange={(v) =>
+                onUpdate(font.id, (n) => ({ ...n, attrs: { ...n.attrs, FONT: v } }))
+              }
+              onBlur={onCommit}
+            />
+          </div>
+
+          {/* COLOR picker + hex */}
+          <div className="prop-row">
+            <span className="prop-label">COLOR</span>
+            <div style={{ display: 'flex', gap: 4, flex: 1 }}>
+              <input
+                type="color"
+                style={{ width: 32, height: 24, padding: 0, border: 'none', background: 'none', cursor: 'pointer' }}
+                value={hexToPickerValue(font.attrs.COLOR ?? '#ffffff')}
+                onChange={(e) =>
+                  onUpdate(font.id, (n) => ({ ...n, attrs: { ...n.attrs, COLOR: e.target.value } }))
+                }
+                onBlur={onCommit}
+              />
+              <input
+                className="prop-input"
+                type="text"
+                value={font.attrs.COLOR ?? ''}
+                placeholder="#rrggbb"
+                onChange={(e) =>
+                  onUpdate(font.id, (n) => ({ ...n, attrs: { ...n.attrs, COLOR: e.target.value } }))
+                }
+                onBlur={onCommit}
+              />
+            </div>
+          </div>
+
+          {/* Remaining attrs */}
           {Object.entries(font.attrs)
-            .filter(([k]) => k !== 'Name')
+            .filter(([k]) => k !== 'Name' && k !== 'FONT' && k !== 'COLOR')
             .map(([k, v]) => (
               <div key={k} className="prop-row">
                 <span className="prop-label">{k}</span>
@@ -250,4 +296,102 @@ function NumRow({ label, wide, children }: { label: string; wide?: boolean; chil
       {children}
     </div>
   )
+}
+
+// ── Custom font selector (live preview on hover + arrow keys) ──────────────────
+function FontSelect({
+  value,
+  options,
+  onChange,
+  onBlur,
+}: {
+  value: string
+  options: string[]
+  onChange: (v: string) => void
+  onBlur: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const allOptions = ['', ...options]
+
+  function scrollToIndex(idx: number) {
+    const li = listRef.current?.children[idx] as HTMLElement | undefined
+    li?.scrollIntoView({ block: 'nearest' })
+  }
+
+  function navigate(delta: number) {
+    const base = allOptions.indexOf(value)
+    const next = Math.max(0, Math.min(allOptions.length - 1, (base === -1 ? 0 : base) + delta))
+    onChange(allOptions[next])
+    scrollToIndex(next)
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent) {
+    if (!open) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+        setOpen(true)
+        e.preventDefault()
+      }
+      return
+    }
+    if (e.key === 'ArrowDown') { navigate(1); e.preventDefault(); e.stopPropagation() }
+    else if (e.key === 'ArrowUp') { navigate(-1); e.preventDefault(); e.stopPropagation() }
+    else if (e.key === 'Enter' || e.key === ' ') { setOpen(false); onBlur(); e.preventDefault(); e.stopPropagation() }
+    else if (e.key === 'Escape') { setOpen(false); e.preventDefault(); e.stopPropagation() }
+  }
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return
+    function handleClick(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false)
+        onBlur()
+      }
+    }
+    document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [open, onBlur])
+
+  return (
+    <div
+      ref={containerRef}
+      style={{ position: 'relative', flex: 1 }}
+      onKeyDown={handleKeyDown}
+      tabIndex={0}
+    >
+      <div
+        className="prop-input font-select-trigger"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span>{value || '(none)'}</span>
+        <span className="font-select-arrow">{open ? '▲' : '▼'}</span>
+      </div>
+      {open && (
+        <ul ref={listRef} className="font-select-list">
+          {allOptions.map((opt) => (
+            <li
+              key={opt === '' ? '__none__' : opt}
+              className={'font-select-item' + (value === opt ? ' active' : '')}
+              onMouseEnter={() => onChange(opt)}
+              onMouseDown={(e) => { e.preventDefault(); onChange(opt); setOpen(false); onBlur() }}
+            >
+              {opt || '(none)'}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/** Ensure color value is a valid 6-digit hex for <input type="color">.
+ *  The game uses 8-char ARGB (#aarrggbb) — strip the alpha if present. */
+function hexToPickerValue(color: string): string {
+  if (!color.startsWith('#')) return '#ffffff'
+  const hex = color.slice(1)
+  if (hex.length === 8) return '#' + hex.slice(2)   // ARGB → RGB
+  if (hex.length === 6) return color
+  return '#ffffff'
 }

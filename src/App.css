@@ -270,6 +270,24 @@ select { padding: 3px 4px; }
   pointer-events: none;
 }
 
+/* Text label rendered on canvas nodes */
+.node-text-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: inherit;
+  padding: 0 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+  font-family: sans-serif;
+  box-sizing: border-box;
+  justify-content: flex-start;
+}
+
 /* Marquee selection box */
 .marquee-box {
   position: absolute;
@@ -279,6 +297,50 @@ select { padding: 3px 4px; }
   display: none;
   z-index: 99999;
   box-sizing: border-box;
+}
+
+/* ── Custom font selector ────────────────────────────────────────────────── */
+.font-select-trigger {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+.font-select-arrow {
+  font-size: 9px;
+  opacity: 0.5;
+  margin-left: 4px;
+}
+.font-select-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 9999;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin: 2px 0 0;
+  padding: 2px 0;
+  max-height: 220px;
+  overflow-y: auto;
+  list-style: none;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+}
+.font-select-item {
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--text);
+  white-space: nowrap;
+}
+.font-select-item:hover,
+.font-select-item.active {
+  background: var(--accent);
+  color: #fff;
 }
 
 /* Multi-selected node highlight */
@@ -446,6 +508,107 @@ select { padding: 3px 4px; }
   border-radius: 3px;
   padding: 1px 6px;
   margin-top: 5px;
+}
+
+/* ── Image Converter Modal ───────────────────────────────────────────────── */
+.ic-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.55);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ic-panel {
+  background: var(--bg1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  width: 560px;
+  max-width: 95vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.6);
+  overflow: hidden;
+}
+
+.ic-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.ic-close {
+  padding: 2px 8px;
+  font-size: 13px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text2);
+}
+.ic-close:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+.ic-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.ic-tab {
+  padding: 7px 14px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-size: 12px;
+  color: var(--text2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ic-tab:hover:not(:disabled) { background: var(--bg3); border-color: transparent; color: var(--text); }
+.ic-tab.active { color: var(--accent); border-bottom-color: var(--accent); background: transparent; }
+
+.ic-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+}
+
+.ic-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ic-desc {
+  font-size: 11px;
+  color: var(--text2);
+  line-height: 1.6;
+}
+.ic-desc code {
+  background: var(--bg3);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--accent2);
+}
+
+.ic-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* ── Scrollbars ──────────────────────────────────────────────────────────── */

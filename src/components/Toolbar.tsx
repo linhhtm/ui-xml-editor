@@ -5,18 +5,18 @@ interface ToolbarProps {
   gridSize: number
   canUndo: boolean
   canRedo: boolean
-  resourceBasePath: string
   tool: 'move' | 'select'
   saveSuccess?: boolean
   onOpen: () => void
+  onRefresh: () => void
   onSave: () => void
   onSaveAs: () => void
   onUndo: () => void
   onRedo: () => void
   onZoomChange: (z: number) => void
   onGridChange: (g: number) => void
-  onBasePathChange: (p: string) => void
   onToolChange: (t: 'move' | 'select') => void
+  onOpenConverter: () => void
 }
 
 const ZOOM_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3]
@@ -24,15 +24,16 @@ const GRID_OPTIONS = [1, 2, 4, 8, 16]
 
 export default function Toolbar({
   filePath, resolution, zoom, gridSize,
-  canUndo, canRedo, resourceBasePath, tool, saveSuccess,
-  onOpen, onSave, onSaveAs, onUndo, onRedo,
-  onZoomChange, onGridChange, onBasePathChange, onToolChange,
+  canUndo, canRedo, tool, saveSuccess,
+  onOpen, onRefresh, onSave, onSaveAs, onUndo, onRedo,
+  onZoomChange, onGridChange, onToolChange, onOpenConverter,
 }: ToolbarProps) {
-  const fileName = filePath ? filePath.split(/[/\\]/).pop() : null
+
 
   return (
     <div className="toolbar">
       <button className="primary" onClick={onOpen} title="Ctrl+O">📂 Open</button>
+      <button onClick={onRefresh} disabled={!filePath} title="Reload file from disk">🔄 Refresh</button>
       <button onClick={onSave} disabled={!filePath} title="Ctrl+S">{saveSuccess ? '✅' : '💾'} Save</button>
       <button onClick={onSaveAs} disabled={!filePath} title="Ctrl+Shift+S">💾 Save As…</button>
       <div className="toolbar-sep" />
@@ -52,8 +53,8 @@ export default function Toolbar({
         ⬜ Select
       </button>
       <div className="toolbar-sep" />
-
-      <span style={{ fontSize: 11, color: 'var(--text2)' }}>Zoom:</span>
+      <button onClick={onOpenConverter} title="Image Converter">🖼 Convert</button>
+      <div className="toolbar-sep" />
       <select
         value={zoom}
         onChange={(e) => onZoomChange(parseFloat(e.target.value))}
@@ -76,21 +77,12 @@ export default function Toolbar({
       </select>
 
       <div className="toolbar-sep" />
-      <div className="toolbar-basepath">
-        <span>Base:</span>
-        <input
-          type="text"
-          value={resourceBasePath}
-          onChange={(e) => onBasePathChange(e.target.value)}
-          title="Game resource root folder"
-        />
-      </div>
 
       <div className="toolbar-info">
         {resolution ? (
           <span>
             {resolution.w} × {resolution.h}
-            {fileName ? ` — ${fileName}` : ''}
+            {filePath ? ` — ${filePath}` : ''}
           </span>
         ) : (
           <span>No file open</span>

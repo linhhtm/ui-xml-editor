@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef } from 'react'
 import { UiNode, isVisual, nodeColor, getNum } from '../types/UiNode'
 import { rootScreenRect, childScreenRect, snap } from '../lib/coordinator'
 import { loadImg } from '../lib/imgLoader'
+import { FontDefMap } from '../lib/fontLoader'
+import { LangMap, resolveText } from '../lib/langLoader'
 
 // ── Pending mousedown (resolved on move-threshold = drag, or mouseup = click) ─
 interface PendingState {
@@ -28,6 +30,8 @@ interface CanvasProps {
   gridSize: number
   imageCache: Record<string, string>
   resourceBasePath: string
+  fontDefs: FontDefMap
+  langMap: LangMap
   onSelect: (id: string) => void
   onSelectMultiple: (ids: string[]) => void
   onNodeUpdate: (id: string, updater: (n: UiNode) => UiNode) => void
@@ -120,7 +124,7 @@ function triggerImgLoad(
 // ── Component ─────────────────────────────────────────────────────────────────
 export default function Canvas({
   rootNode, resolution, selectedId, selectedIds, tool, zoom, gridSize,
-  imageCache, resourceBasePath,
+  imageCache, resourceBasePath, fontDefs, langMap,
   onSelect, onSelectMultiple, onNodeUpdate, onBatchNodeUpdate, onCommit, onImageLoaded, onZoomChange,
 }: CanvasProps) {
   const dragRef = useRef<DragState | null>(null)
@@ -135,6 +139,7 @@ export default function Canvas({
   const marqueeDataRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
+  const sizerRef = useRef<HTMLDivElement>(null)
   // Stores the desired scroll position after a zoom change triggered by wheel
   const pendingScrollRef = useRef<{ left: number; top: number } | null>(null)
   // Extra canvas space (in game units) for elements outside the resolution bounds
@@ -158,14 +163,16 @@ export default function Canvas({
   }, [rootNode, resourceBasePath])
 
   // ── Mouse event helpers ───────────────────────────────────────────────────
+  // Converts client coords → game coords (can be negative for elements left/above viewport)
   const toGameCoords = useCallback(
     (clientX: number, clientY: number) => {
-      const el = viewportRef.current
+      const el = sizerRef.current
       if (!el) return { gx: 0, gy: 0 }
       const r = el.getBoundingClientRect()
+      // pixel offset inside sizer, then subtract the viewport offset (vpLeft/vpTop) and unscale
       return {
-        gx: (clientX - r.left) / zoom,
-        gy: (clientY - r.top) / zoom,
+        gx: (clientX - r.left - CANVAS_PAD - overflowLeftRef.current * zoom) / zoom,
+        gy: (clientY - r.top  - CANVAS_PAD - overflowTopRef.current  * zoom) / zoom,
       }
     },
     [zoom]
@@ -244,10 +251,12 @@ export default function Canvas({
         const el = marqueeRef.current
         if (el) {
           const { x1, y1, x2, y2 } = marqueeDataRef.current
-          el.style.left   = Math.min(x1, x2) + 'px'
-          el.style.top    = Math.min(y1, y2) + 'px'
-          el.style.width  = Math.abs(x2 - x1) + 'px'
-          el.style.height = Math.abs(y2 - y1) + 'px'
+          const pxOL = CANVAS_PAD + overflowLeftRef.current * zoom
+          const pxOT = CANVAS_PAD + overflowTopRef.current  * zoom
+          el.style.left   = (pxOL + Math.min(x1, x2) * zoom) + 'px'
+          el.style.top    = (pxOT + Math.min(y1, y2) * zoom) + 'px'
+          el.style.width  = Math.abs(x2 - x1) * zoom + 'px'
+          el.style.height = Math.abs(y2 - y1) * zoom + 'px'
         }
         return
       }
@@ -456,12 +465,23 @@ export default function Canvas({
   return (
     <div className="canvas-wrapper" ref={wrapperRef}>
       {/* Sizer div: gives the scroll container the correct dimensions */}
-      <div style={{
-        width:  CANVAS_PAD * 2 + (overflowLeft + resolution.w + overflowRight)  * zoom,
-        height: CANVAS_PAD * 2 + (overflowTop  + resolution.h + overflowBottom) * zoom,
-        position: 'relative',
-        flexShrink: 0,
-      }}>
+      <div
+        ref={sizerRef}
+        style={{
+          width:  CANVAS_PAD * 2 + (overflowLeft + resolution.w + overflowRight)  * zoom,
+          height: CANVAS_PAD * 2 + (overflowTop  + resolution.h + overflowBottom) * zoom,
+          position: 'relative',
+          flexShrink: 0,
+          cursor: tool === 'select' ? 'crosshair' : 'default',
+        }}
+        onMouseDown={handleViewportMouseDown}
+      >
+        {/* Marquee selection box — pixel coords relative to sizer */}
+        <div
+          ref={marqueeRef}
+          className="marquee-box"
+          style={{ display: 'none', position: 'absolute' }}
+        />
         <div
           ref={viewportRef}
           className="canvas-viewport"
@@ -473,16 +493,8 @@ export default function Canvas({
             position: 'absolute',
             top: vpTop,
             left: vpLeft,
-            cursor: tool === 'select' ? 'crosshair' : 'default',
           }}
-          onMouseDown={handleViewportMouseDown}
         >
-        {/* Marquee selection box */}
-        <div
-          ref={marqueeRef}
-          className="marquee-box"
-          style={{ display: 'none' }}
-        />
         {rects.map(({ node, x, y, w, h }) => {
           const color = nodeColor(node.tagName)
           const isSelected = node.id === selectedId
@@ -490,6 +502,22 @@ export default function Canvas({
           const imgKey = node.attrs.IMG ? `${resourceBasePath}|${node.attrs.IMG}` : null
           const imgSrc = imgKey ? imageCache[imgKey] : null
           const imgPending = imgKey && !imgSrc
+
+          // ── Text rendering ─────────────────────────────────────────────
+          const rawText = node.attrs.TEXT
+          const displayText = rawText ? resolveText(rawText, langMap) : null
+
+          // Font from first <Font Name="Font"> child
+          const fontChild = node.children.find(
+            (c) => c.tagName === 'Font' && (c.attrs.Name === 'Font' || !c.attrs.Name)
+          )
+          const fontPreset = fontChild?.attrs.FONT ?? ''
+          const fontColor = fontChild?.attrs.COLOR ?? '#ffffff'
+          const fontDef = fontDefs[fontPreset]
+          const fontSize = fontDef ? fontDef.fontSize : 13
+          const alignRaw = (node.attrs.ALIGN ?? 'Left').toLowerCase()
+          const justifyContent =
+            alignRaw === 'center' ? 'center' : alignRaw === 'right' ? 'flex-end' : 'flex-start'
 
           return (
             <div
@@ -511,6 +539,21 @@ export default function Canvas({
               {/* Loading shimmer while image is pending */}
               {imgPending && !node.commented && (
                 <div className="node-img-loading" />
+              )}
+
+              {/* Text label */}
+              {displayText && (
+                <div
+                  className="node-text-label"
+                  style={{
+                    fontSize,
+                    color: fontColor,
+                    justifyContent,
+                    lineHeight: 1.2,
+                  }}
+                >
+                  {displayText}
+                </div>
               )}
 
               {/* Colored border overlay */}
