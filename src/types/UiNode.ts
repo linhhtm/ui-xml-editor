@@ -39,6 +39,15 @@ export function updateById(
   return { ...root, children: root.children.map((c) => updateById(c, id, fn)) }
 }
 
+export function removeById(root: UiNode, id: string): UiNode {
+  return {
+    ...root,
+    children: root.children
+      .filter((c) => c.id !== id)
+      .map((c) => removeById(c, id)),
+  }
+}
+
 export function flatten(node: UiNode): UiNode[] {
   return [node, ...node.children.flatMap(flatten)]
 }

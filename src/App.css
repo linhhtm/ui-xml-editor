@@ -120,14 +120,95 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
 }
 select { padding: 3px 4px; }
 
-/* ── Node Tree ───────────────────────────────────────────────────────────── */
-.node-tree {
+/* ── Left panel (palette + tree) ────────────────────────────────────────── */
+.left-panel {
+  display: flex;
+  flex-direction: column;
   width: 220px;
   min-width: 160px;
-  background: var(--bg1);
-  border-right: 1px solid var(--border);
-  overflow-y: auto;
   flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg1);
+  overflow: hidden;
+}
+
+/* ── Component Palette ────────────────────────────────────────────────────── */
+.component-palette {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.palette-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.palette-header:hover { color: var(--text); }
+
+.palette-toggle { font-size: 9px; }
+
+.palette-body {
+  padding: 4px 6px 8px;
+  max-height: 230px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.palette-category { display: flex; flex-direction: column; gap: 3px; }
+
+.palette-cat-label {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 0 2px;
+}
+
+.palette-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.palette-chip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  cursor: grab;
+  font-size: 10px;
+  user-select: none;
+  white-space: nowrap;
+  transition: background 0.1s, border-color 0.1s;
+}
+.palette-chip:hover { background: var(--bg4); border-color: var(--accent); }
+.palette-chip:active { cursor: grabbing; }
+
+.palette-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ── Node Tree ───────────────────────────────────────────────────────────── */
+.node-tree {
+  flex: 1;
+  overflow-y: auto;
   padding: 6px 0;
 }
 
@@ -150,6 +231,7 @@ select { padding: 3px 4px; }
 .tree-item:hover { background: var(--bg3); }
 .tree-item.selected { background: var(--accent); color: #fff; }
 .tree-item.commented { opacity: 0.45; font-style: italic; }
+.tree-item.drop-over { background: var(--bg4); outline: 1px dashed var(--accent); }
 
 .tree-toggle {
   width: 14px;

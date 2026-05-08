@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { UiNode, findById, updateById } from './types/UiNode'
+import { UiNode, findById, updateById, removeById } from './types/UiNode'
 import { parseXml, serializeXml } from './lib/xmlParser'
 import { parseResolution } from './lib/coordinator'
 import { clearImgCache } from './lib/imgLoader'
@@ -10,6 +10,7 @@ import NodeTree from './components/NodeTree'
 import Canvas from './components/Canvas'
 import PropertiesPanel from './components/PropertiesPanel'
 import ImageConverter from './components/ImageConverter'
+import ComponentPalette from './components/ComponentPalette'
 
 interface Snapshot {
   rootNode: UiNode
@@ -34,6 +35,7 @@ export default function App() {
   const [langMap, setLangMap] = useState<LangMap>({})
   const [saveSuccess, setSaveSuccess] = useState(false)
   const [showConverter, setShowConverter] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(true)
   const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // ── Pending image loads ────────────────────────────────────────────────────
@@ -199,6 +201,37 @@ export default function App() {
     return () => { off1(); off2(); off3(); off4(); off5() }
   }, [openFile, saveFile, saveFileAs, undo, redo])
 
+  // ── Add child node (from palette drag-drop) ─────────────────────────────
+  const addChildNode = useCallback((parentId: string, newNode: import('./types/UiNode').UiNode) => {
+    setRootNode((prev) => {
+      if (!prev) return prev
+      const next = updateById(prev, parentId, (n) => ({ ...n, children: [...n.children, newNode] }))
+      setHistory((h) => {
+        const trimmed = h.slice(0, historyIndex + 1)
+        return [...trimmed, { rootNode: next, confAttrs: confAttrsRef.current }]
+      })
+      setHistoryIndex((i) => i + 1)
+      return next
+    })
+    setSelectedId(newNode.id)
+  }, [historyIndex])
+
+  // ── Delete selected node ──────────────────────────────────────────────
+  const deleteNode = useCallback((id: string) => {
+    setRootNode((prev) => {
+      if (!prev || prev.id === id) return prev   // never delete root
+      const next = removeById(prev, id)
+      setHistory((h) => {
+        const trimmed = h.slice(0, historyIndex + 1)
+        return [...trimmed, { rootNode: next, confAttrs: confAttrsRef.current }]
+      })
+      setHistoryIndex((i) => i + 1)
+      return next
+    })
+    setSelectedId(null)
+    setSelectedIds([])
+  }, [historyIndex])
+
   // ── Keyboard shortcuts ────────────────────────────────────────────────────
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -230,11 +263,19 @@ export default function App() {
             },
           }))
         }
+        // Delete / Backspace: remove selected node (skip when typing in an input)
+        if ((e.key === 'Delete' || e.key === 'Backspace') && !e.shiftKey) {
+          const tag = (e.target as HTMLElement).tagName
+          if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(e.target as HTMLElement).isContentEditable) {
+            e.preventDefault()
+            deleteNode(selectedId)
+          }
+        }
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [undo, redo, saveFile, saveFileAs, openFile, selectedId, rootNode, updateNode])
+  }, [undo, redo, saveFile, saveFileAs, openFile, selectedId, rootNode, updateNode, deleteNode])
 
   const selectedNode = selectedId && rootNode ? findById(rootNode, selectedId) : null
 
@@ -276,11 +317,15 @@ export default function App() {
         onOpenConverter={() => setShowConverter(true)}
       />
       <div className="app-body">
-        <NodeTree
-          rootNode={rootNode}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-        />
+        <div className="left-panel">
+          <ComponentPalette open={paletteOpen} onToggle={() => setPaletteOpen((v) => !v)} />
+          <NodeTree
+            rootNode={rootNode}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onAddChild={addChildNode}
+          />
+        </div>
         <Canvas
           rootNode={rootNode}
           resolution={resolution}
@@ -300,6 +345,7 @@ export default function App() {
           tool={tool}
           selectedIds={selectedIds}
           onSelectMultiple={selectMultiple}
+          onAddChild={addChildNode}
         />
         <PropertiesPanel
           node={selectedNode}

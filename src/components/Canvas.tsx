@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { UiNode, isVisual, nodeColor, getNum } from '../types/UiNode'
 import { rootScreenRect, childScreenRect, snap } from '../lib/coordinator'
+import { NodeTemplate, buildNodeFromTemplate } from './ComponentPalette'
 import { loadImg } from '../lib/imgLoader'
 import { FontDefMap } from '../lib/fontLoader'
 import { LangMap, resolveText } from '../lib/langLoader'
@@ -39,6 +40,7 @@ interface CanvasProps {
   onCommit: () => void
   onImageLoaded: (key: string, dataUrl: string) => void
   onZoomChange: (zoom: number) => void
+  onAddChild?: (parentId: string, node: UiNode) => void
 }
 
 // ── Click cycle state ───────────────────────────────────────────────────────
@@ -126,6 +128,7 @@ export default function Canvas({
   rootNode, resolution, selectedId, selectedIds, tool, zoom, gridSize,
   imageCache, resourceBasePath, fontDefs, langMap,
   onSelect, onSelectMultiple, onNodeUpdate, onBatchNodeUpdate, onCommit, onImageLoaded, onZoomChange,
+  onAddChild,
 }: CanvasProps) {
   const dragRef = useRef<DragState | null>(null)
   const cycleRef = useRef<CycleState | null>(null)
@@ -475,6 +478,28 @@ export default function Canvas({
           cursor: tool === 'select' ? 'crosshair' : 'default',
         }}
         onMouseDown={handleViewportMouseDown}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('application/x-ui-node-template')) {
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'copy'
+          }
+        }}
+        onDrop={(e) => {
+          const raw = e.dataTransfer.getData('application/x-ui-node-template')
+          if (!raw || !onAddChild || !rootNode) return
+          e.preventDefault()
+          const template: NodeTemplate = JSON.parse(raw)
+          const { gx, gy } = toGameCoords(e.clientX, e.clientY)
+          // Find the deepest KmUiNode container under the drop point
+          const containers = rects
+            .filter((r) => r.node.tagName === 'KmUiNode' && gx >= r.x && gx < r.x + r.w && gy >= r.y && gy < r.y + r.h)
+            .sort((a, b) => b.depth - a.depth)
+          const parentRect = containers[0] ?? null
+          const parentId = parentRect?.node.id ?? rootNode.id
+          const rx = Math.round(parentRect ? gx - parentRect.x : gx)
+          const ry = Math.round(parentRect ? gy - parentRect.y : gy)
+          onAddChild(parentId, buildNodeFromTemplate(template, rx, ry))
+        }}
       >
         {/* Marquee selection box — pixel coords relative to sizer */}
         <div
