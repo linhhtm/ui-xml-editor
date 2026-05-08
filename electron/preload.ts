@@ -45,4 +45,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   converterSaveResizedAndConvert: (
     items: { originalPath: string; pngName: string; pngBase64: string }[]
   ) => ipcRenderer.invoke('converter:saveResizedAndConvert', items),
+  converterOpenFolder: (folderPath: string) =>
+    ipcRenderer.invoke('converter:openFolder', folderPath),
 })

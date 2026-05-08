@@ -105,6 +105,11 @@ export default function ImageConverter({ open, onClose }: Props) {
   const [busy3, setBusy3] = useState(false)
   const [busy4, setBusy4] = useState(false)
 
+  const [outputDir1, setOutputDir1] = useState<string | null>(null)
+  const [outputDir2, setOutputDir2] = useState<string | null>(null)
+  const [outputDir3, setOutputDir3] = useState<string | null>(null)
+  const [outputDir4, setOutputDir4] = useState<string | null>(null)
+
   const [w3, setW3] = useState('44')
   const [h3, setH3] = useState('44')
   const [w4, setW4] = useState('44')
@@ -133,9 +138,11 @@ export default function ImageConverter({ open, onClose }: Props) {
     if (!files1.length || busy1) return
     setBusy1(true)
     setLog1(['Converting…'])
+    setOutputDir1(null)
     try {
       const result = await window.electronAPI.converterPngToImgBatch(files1.map((f) => f.path))
       setLog1(result.log.length ? result.log : ['No files processed.'])
+      if (result.log.some((l) => l.startsWith('OK:'))) setOutputDir1(result.outputDir)
     } catch (e) {
       setLog1([`Error: ${(e as Error).message}`])
     }
@@ -147,9 +154,11 @@ export default function ImageConverter({ open, onClose }: Props) {
     if (!files2.length || busy2) return
     setBusy2(true)
     setLog2(['Converting…'])
+    setOutputDir2(null)
     try {
       const result = await window.electronAPI.converterImgToPngBatch(files2.map((f) => f.path))
       setLog2(result.log.length ? result.log : ['No files processed.'])
+      if (result.log.some((l) => l.startsWith('OK:'))) setOutputDir2(result.outputDir)
     } catch (e) {
       setLog2([`Error: ${(e as Error).message}`])
     }
@@ -163,6 +172,7 @@ export default function ImageConverter({ open, onClose }: Props) {
     if (!files3.length || busy3 || !tw || !th) return
     setBusy3(true)
     setLog3(['Step 1/3: Converting IMG → PNG via API…'])
+    setOutputDir3(null)
     try {
       const apiResult = await window.electronAPI.converterImgToPngBase64Batch(files3.map((f) => f.path))
       if (!apiResult.ok) {
@@ -186,6 +196,7 @@ export default function ImageConverter({ open, onClose }: Props) {
       setLog3((p) => [...p, 'Step 3/3: Saving PNGs & converting to IMG…'])
       const result = await window.electronAPI.converterSaveResizedAndConvert(items)
       setLog3(result.log.length ? result.log : ['Done.'])
+      if (result.log.some((l) => l.startsWith('OK:'))) setOutputDir3(result.outputDir)
     } catch (e) {
       setLog3([`Error: ${(e as Error).message}`])
     }
@@ -199,6 +210,7 @@ export default function ImageConverter({ open, onClose }: Props) {
     if (!files4.length || busy4 || !tw || !th) return
     setBusy4(true)
     setLog4(['Step 1/3: Reading PNG files…'])
+    setOutputDir4(null)
     try {
       const pngs = await window.electronAPI.converterReadFilesAsBase64(files4.map((f) => f.path))
       setLog4((p) => [...p, `Step 2/3: Resizing ${pngs.length} PNG(s) to ${tw}×${th}…`])
@@ -211,6 +223,7 @@ export default function ImageConverter({ open, onClose }: Props) {
       setLog4((p) => [...p, 'Step 3/3: Saving PNGs & converting to IMG…'])
       const result = await window.electronAPI.converterSaveResizedAndConvert(items)
       setLog4(result.log.length ? result.log : ['Done.'])
+      if (result.log.some((l) => l.startsWith('OK:'))) setOutputDir4(result.outputDir)
     } catch (e) {
       setLog4([`Error: ${(e as Error).message}`])
     }
@@ -278,6 +291,11 @@ export default function ImageConverter({ open, onClose }: Props) {
                 >
                   {busy1 ? '⏳ Converting…' : '▶ Convert'}
                 </button>
+                {outputDir1 && (
+                  <button onClick={() => window.electronAPI.converterOpenFolder(outputDir1)} title={outputDir1}>
+                    📁 Open _converted
+                  </button>
+                )}
               </div>
               <LogArea lines={log1} logRef={logRef1} />
             </div>
@@ -307,6 +325,11 @@ export default function ImageConverter({ open, onClose }: Props) {
                 >
                   {busy2 ? '⏳ Converting…' : '▶ Convert'}
                 </button>
+                {outputDir2 && (
+                  <button onClick={() => window.electronAPI.converterOpenFolder(outputDir2)} title={outputDir2}>
+                    📁 Open _converted
+                  </button>
+                )}
               </div>
               <LogArea lines={log2} logRef={logRef2} />
             </div>
@@ -317,7 +340,7 @@ export default function ImageConverter({ open, onClose }: Props) {
             <div className="ic-tab-body">
               <p className="ic-desc">
                 Convert IMG → PNG, resize each PNG, then convert back to IMG.
-                Outputs go to <code>_converted/</code>. Originals are untouched.
+                Outputs go to <code>_resized/</code>. Originals are untouched.
               </p>
               <div className="ic-row">
                 <button onClick={() => pickFiles('img', setFiles3)} disabled={busy3}>
@@ -337,6 +360,11 @@ export default function ImageConverter({ open, onClose }: Props) {
                 >
                   {busy3 ? '⏳ Processing…' : '▶ Convert & Resize'}
                 </button>
+                {outputDir3 && (
+                  <button onClick={() => window.electronAPI.converterOpenFolder(outputDir3)} title={outputDir3}>
+                    📁 Open _resized
+                  </button>
+                )}
               </div>
               <LogArea lines={log3} logRef={logRef3} />
             </div>
@@ -347,7 +375,7 @@ export default function ImageConverter({ open, onClose }: Props) {
             <div className="ic-tab-body">
               <p className="ic-desc">
                 Resize PNG files to the target size, then convert to IMG.
-                Outputs go to <code>_converted/</code>. Originals are untouched.
+                Outputs go to <code>_resized/</code>. Originals are untouched.
               </p>
               <div className="ic-row">
                 <button onClick={() => pickFiles('png', setFiles4)} disabled={busy4}>
@@ -367,6 +395,11 @@ export default function ImageConverter({ open, onClose }: Props) {
                 >
                   {busy4 ? '⏳ Processing…' : '▶ Convert & Resize'}
                 </button>
+                {outputDir4 && (
+                  <button onClick={() => window.electronAPI.converterOpenFolder(outputDir4)} title={outputDir4}>
+                    📁 Open _resized
+                  </button>
+                )}
               </div>
               <LogArea lines={log4} logRef={logRef4} />
             </div>

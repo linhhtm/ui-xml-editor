@@ -15,14 +15,15 @@ declare global {
       onMenuRedo: (cb: () => void) => () => void
       // ── Image Converter ────────────────────────────────────────────────────
       converterPickFiles: (filter: 'png' | 'img') => Promise<{ path: string; name: string }[]>
-      converterPngToImgBatch: (pngPaths: string[]) => Promise<{ log: string[]; failed: string[] }>
-      converterImgToPngBatch: (imgPaths: string[]) => Promise<{ log: string[]; failed: string[] }>
+      converterPngToImgBatch: (pngPaths: string[]) => Promise<{ log: string[]; failed: string[]; outputDir: string }>
+      converterImgToPngBatch: (imgPaths: string[]) => Promise<{ log: string[]; failed: string[]; outputDir: string }>
       converterImgToPngBase64Batch: (imgPaths: string[]) => Promise<
         | { ok: true; items: { originalPath: string; pngName: string; base64: string }[] }
         | { ok: false; error: string }
       >
       converterReadFilesAsBase64: (filePaths: string[]) => Promise<{ path: string; name: string; base64: string }[]>
-      converterSaveResizedAndConvert: (items: { originalPath: string; pngName: string; pngBase64: string }[]) => Promise<{ log: string[]; failed: string[] }>
+      converterSaveResizedAndConvert: (items: { originalPath: string; pngName: string; pngBase64: string }[]) => Promise<{ log: string[]; failed: string[]; outputDir: string }>
+      converterOpenFolder: (folderPath: string) => Promise<void>
     }
   }
 }

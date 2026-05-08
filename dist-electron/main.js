@@ -470,11 +470,18 @@ true\r
 }
 electron.ipcMain.handle("converter:pickFiles", async (_, filter) => {
   const { canceled, filePaths } = await electron.dialog.showOpenDialog({
-    filters: [{ name: filter === "png" ? "PNG Images" : "IMG Files", extensions: [filter] }],
+    filters: [
+      { name: "Images (PNG & IMG)", extensions: ["png", "img"] },
+      { name: "PNG Images", extensions: ["png"] },
+      { name: "IMG Files", extensions: ["img"] }
+    ],
     properties: ["openFile", "multiSelections"]
   });
   if (canceled) return [];
   return filePaths.map((p) => ({ path: p, name: path__namespace.basename(p) }));
+});
+electron.ipcMain.handle("converter:openFolder", async (_, folderPath) => {
+  await electron.shell.openPath(folderPath);
 });
 electron.ipcMain.handle("converter:pngToImgBatch", async (_, pngPaths) => {
   const log = [];
@@ -506,7 +513,7 @@ electron.ipcMain.handle("converter:pngToImgBatch", async (_, pngPaths) => {
       failed.push(groupBase);
     }
   }
-  return { log, failed };
+  return { log, failed, outputDir: convertedDir };
 });
 electron.ipcMain.handle("converter:imgToPngBatch", async (_, imgPaths) => {
   const log = [];
@@ -529,7 +536,7 @@ electron.ipcMain.handle("converter:imgToPngBatch", async (_, imgPaths) => {
     await promises.writeFile(savedPath, data);
     log.push(`OK: ${savedPath}`);
   }
-  return { log, failed };
+  return { log, failed, outputDir: convertedDir };
 });
 electron.ipcMain.handle("converter:imgToPngBase64Batch", async (_, imgPaths) => {
   if (imgPaths.length === 0) return { ok: true, items: [] };
@@ -562,7 +569,7 @@ electron.ipcMain.handle(
     const failed = [];
     if (items.length === 0) return { log, failed };
     const sourceDir = path__namespace.dirname(items[0].originalPath);
-    const convertedDir = path.join(sourceDir, "_converted");
+    const convertedDir = path.join(sourceDir, "_resized");
     await promises.mkdir(convertedDir, { recursive: true });
     const saved = [];
     for (const { pngName, pngBase64 } of items) {
@@ -591,7 +598,7 @@ electron.ipcMain.handle(
         failed.push(groupBase);
       }
     }
-    return { log, failed };
+    return { log, failed, outputDir: convertedDir };
   }
 );
 electron.app.whenReady().then(() => {

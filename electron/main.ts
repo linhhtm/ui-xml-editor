@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, Menu, shell } from 'electron'
 import * as path from 'path'
 import { join } from 'path'
 import { readFile, writeFile, mkdir } from 'fs/promises'
@@ -456,11 +456,20 @@ function callImgToPngBatch(zipBuffer: Buffer): Promise<ApiResult<Buffer>> {
 // ── IPC: converter:pickFiles ─────────────────────────────────────────────────
 ipcMain.handle('converter:pickFiles', async (_, filter: 'png' | 'img') => {
   const { canceled, filePaths } = await dialog.showOpenDialog({
-    filters: [{ name: filter === 'png' ? 'PNG Images' : 'IMG Files', extensions: [filter] }],
+    filters: [
+      { name: 'Images (PNG & IMG)', extensions: ['png', 'img'] },
+      { name: 'PNG Images', extensions: ['png'] },
+      { name: 'IMG Files', extensions: ['img'] },
+    ],
     properties: ['openFile', 'multiSelections'],
   })
   if (canceled) return []
   return filePaths.map((p) => ({ path: p, name: path.basename(p) }))
+})
+
+// ── IPC: converter:openFolder ─────────────────────────────────────────────────
+ipcMain.handle('converter:openFolder', async (_, folderPath: string) => {
+  await shell.openPath(folderPath)
 })
 
 // ── IPC: converter:pngToImgBatch (Feature 1) ─────────────────────────────────
@@ -498,7 +507,7 @@ ipcMain.handle('converter:pngToImgBatch', async (_, pngPaths: string[]) => {
       failed.push(groupBase)
     }
   }
-  return { log, failed }
+  return { log, failed, outputDir: convertedDir }
 })
 
 // ── IPC: converter:imgToPngBatch (Feature 2) ─────────────────────────────────
@@ -527,7 +536,7 @@ ipcMain.handle('converter:imgToPngBatch', async (_, imgPaths: string[]) => {
     await writeFile(savedPath, data)
     log.push(`OK: ${savedPath}`)
   }
-  return { log, failed }
+  return { log, failed, outputDir: convertedDir }
 })
 
 // ── IPC: converter:imgToPngBase64Batch (Feature 3 step 1) ────────────────────
@@ -570,7 +579,7 @@ ipcMain.handle(
     if (items.length === 0) return { log, failed }
 
     const sourceDir = path.dirname(items[0].originalPath)
-    const convertedDir = join(sourceDir, '_converted')
+    const convertedDir = join(sourceDir, '_resized')
     await mkdir(convertedDir, { recursive: true })
 
     // 1. Save all resized PNGs to _converted/
@@ -604,7 +613,7 @@ ipcMain.handle(
         failed.push(groupBase)
       }
     }
-    return { log, failed }
+    return { log, failed, outputDir: convertedDir }
   }
 )
 

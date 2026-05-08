@@ -32,5 +32,6 @@ electron.contextBridge.exposeInMainWorld("electronAPI", {
   converterImgToPngBatch: (imgPaths) => electron.ipcRenderer.invoke("converter:imgToPngBatch", imgPaths),
   converterImgToPngBase64Batch: (imgPaths) => electron.ipcRenderer.invoke("converter:imgToPngBase64Batch", imgPaths),
   converterReadFilesAsBase64: (filePaths) => electron.ipcRenderer.invoke("converter:readFilesAsBase64", filePaths),
-  converterSaveResizedAndConvert: (items) => electron.ipcRenderer.invoke("converter:saveResizedAndConvert", items)
+  converterSaveResizedAndConvert: (items) => electron.ipcRenderer.invoke("converter:saveResizedAndConvert", items),
+  converterOpenFolder: (folderPath) => electron.ipcRenderer.invoke("converter:openFolder", folderPath)
 });
