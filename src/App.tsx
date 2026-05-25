@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { UiNode, findById, updateById, removeById } from './types/UiNode'
-import { parseXml, serializeXml } from './lib/xmlParser'
+import { UiNode, findById, updateById, removeById, applyMove, getGeom } from './types/UiNode'
+import { parseXml, serializeXml, serializeIncludeXml } from './lib/xmlParser'
 import { parseResolution } from './lib/coordinator'
-import { clearImgCache } from './lib/imgLoader'
+import { clearImgCache, loadImg } from './lib/imgLoader'
 import { loadFontDefs, FontDefMap } from './lib/fontLoader'
 import { loadLangMap, LangMap } from './lib/langLoader'
 import Toolbar from './components/Toolbar'
@@ -34,8 +34,13 @@ export default function App() {
   const [fontDefs, setFontDefs] = useState<FontDefMap>({})
   const [langMap, setLangMap] = useState<LangMap>({})
   const [saveSuccess, setSaveSuccess] = useState(false)
+  const [mirrorSaveSuccess, setMirrorSaveSuccess] = useState(false)
   const [showConverter, setShowConverter] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(true)
+  /** Non-null when the currently open file uses the <Include> override pattern */
+  const [includeRef, setIncludeRef] = useState<{ w: number; h: number } | null>(null)
+  /** confAttrs of the Include-type file (used when saving back in override format) */
+  const [includeFileAttrs, setIncludeFileAttrs] = useState<Record<string, string>>({})
   const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // ── Pending image loads ────────────────────────────────────────────────────
@@ -84,7 +89,7 @@ export default function App() {
         for (const { id, x, y } of updates) {
           next = updateById(next, id, (n) => ({
             ...n,
-            attrs: { ...n.attrs, X: String(x), Y: String(y) },
+            attrs: applyMove(n, x, y),
           }))
         }
         return next
@@ -121,7 +126,25 @@ export default function App() {
     const result = await window.electronAPI.openFile()
     if (!result) return
     try {
-      const { rootNode: parsed, confAttrs: attrs } = parseXml(result.content)
+      let { rootNode: parsed, confAttrs: attrs, includeRef: iRef, overrideAttrs } = parseXml(result.content)
+      let resolvedIncludeRef: { w: number; h: number } | null = null
+      let resolvedIncludeFileAttrs: Record<string, string> = {}
+
+      if (iRef) {
+        // Derive base file path by replacing the resolution folder segment
+        const basePath = result.filePath.replace(/([\\/])\d+_\d+([\\/])/,
+          (_, s1, s2) => `${s1}${iRef.w}_${iRef.h}${s2}`)
+        const baseContent = await window.electronAPI.readTextFile(basePath)
+        if (baseContent) {
+          const { rootNode: baseRoot, confAttrs: baseAttrs } = parseXml(baseContent)
+          // Apply X, Y (and any other) overrides onto the base DefaultProject
+          parsed = overrideAttrs ? { ...baseRoot, attrs: { ...baseRoot.attrs, ...overrideAttrs } } : baseRoot
+          attrs = baseAttrs
+          resolvedIncludeRef = iRef
+          resolvedIncludeFileAttrs = parseXml(result.content).confAttrs
+        }
+      }
+
       const res = parseResolution(result.filePath)
       clearImgCache()
       imagePendingRef.current.clear()
@@ -133,6 +156,8 @@ export default function App() {
       setHistory([{ rootNode: parsed, confAttrs: attrs }])
       setHistoryIndex(0)
       setImageCache({})
+      setIncludeRef(resolvedIncludeRef)
+      setIncludeFileAttrs(resolvedIncludeFileAttrs)
       // Derive the resource base path: walk up from the XML until we find the folder containing 'conf'
       const parts = result.filePath.replace(/\\/g, '/').split('/')
       const confIdx = parts.lastIndexOf('conf')
@@ -148,13 +173,102 @@ export default function App() {
     }
   }, [])
 
+  // ── Quick open: XML file picker starting at conf/chs/ui ───────────────────
+  const openFileInUiDir = useCallback(async () => {
+    const dir = resourceBasePath + '\\conf\\chs\\ui'
+    const result = await window.electronAPI.openXmlInDir(dir)
+    if (!result) return
+    try {
+      let { rootNode: parsed, confAttrs: attrs, includeRef: iRef, overrideAttrs } = parseXml(result.content)
+      let resolvedIncludeRef: { w: number; h: number } | null = null
+      let resolvedIncludeFileAttrs: Record<string, string> = {}
+
+      if (iRef) {
+        const basePath = result.filePath.replace(/([\\/])\d+_\d+([\\/])/,
+          (_, s1, s2) => `${s1}${iRef.w}_${iRef.h}${s2}`)
+        const baseContent = await window.electronAPI.readTextFile(basePath)
+        if (baseContent) {
+          const { rootNode: baseRoot, confAttrs: baseAttrs } = parseXml(baseContent)
+          parsed = overrideAttrs ? { ...baseRoot, attrs: { ...baseRoot.attrs, ...overrideAttrs } } : baseRoot
+          attrs = baseAttrs
+          resolvedIncludeRef = iRef
+          resolvedIncludeFileAttrs = parseXml(result.content).confAttrs
+        }
+      }
+
+      const res = parseResolution(result.filePath)
+      clearImgCache()
+      imagePendingRef.current.clear()
+      setFilePath(result.filePath)
+      setResolution(res)
+      setRootNode(parsed)
+      setConfAttrs(attrs)
+      setSelectedId(null)
+      setHistory([{ rootNode: parsed, confAttrs: attrs }])
+      setHistoryIndex(0)
+      setImageCache({})
+      setIncludeRef(resolvedIncludeRef)
+      setIncludeFileAttrs(resolvedIncludeFileAttrs)
+      const parts = result.filePath.replace(/\\/g, '/').split('/')
+      const confIdx = parts.lastIndexOf('conf')
+      const dir2 = confIdx > 0
+        ? parts.slice(0, confIdx).join('\\')
+        : result.filePath.replace(/[/\\][^/\\]+$/, '')
+      setResourceBasePath(dir2)
+      loadFontDefs(dir2).then(setFontDefs)
+      loadLangMap(dir2).then(setLangMap)
+    } catch (err) {
+      alert('Failed to parse XML: ' + (err as Error).message)
+    }
+  }, [resourceBasePath])
+
+  // ── Quick pick image for selected node from a sub-folder ──────────────────
+  const pickImgForNodeInDir = useCallback(async (subDir: string) => {
+    if (!selectedId) return
+    const dir = resourceBasePath + '\\' + subDir.replace(/\//g, '\\')
+    const absPath = await window.electronAPI.pickImgInDir(dir)
+    if (!absPath) return
+    const base = resourceBasePath.replace(/\\/g, '/')
+    const abs = absPath.replace(/\\/g, '/')
+    let rel = abs.startsWith(base) ? abs.slice(base.length) : abs
+    if (!rel.startsWith('\\') && !rel.startsWith('/')) rel = '\\' + rel
+    rel = rel.replace(/\//g, '\\')
+    updateNode(selectedId, (n) => ({ ...n, attrs: { ...n.attrs, IMG: rel } }))
+    commitHistory()
+    const key = `${resourceBasePath}|${rel}`
+    const isPng = absPath.toLowerCase().endsWith('.png')
+    if (isPng) {
+      const dataUrl = await window.electronAPI.readFileAsDataUrl(absPath)
+      if (dataUrl) cacheImage(key, dataUrl)
+    } else {
+      const dataUrl = await loadImg(rel, resourceBasePath)
+      if (dataUrl) cacheImage(key, dataUrl)
+    }
+  }, [resourceBasePath, selectedId, updateNode, commitHistory, cacheImage])
+
   // ── Refresh file (reload from disk) ───────────────────────────────────────
   const refreshFile = useCallback(async () => {
     if (!filePath) return
     try {
       const result = await window.electronAPI.openFile(filePath)
       if (!result) return
-      const { rootNode: parsed, confAttrs: attrs } = parseXml(result.content)
+      let { rootNode: parsed, confAttrs: attrs, includeRef: iRef, overrideAttrs } = parseXml(result.content)
+      let resolvedIncludeRef: { w: number; h: number } | null = null
+      let resolvedIncludeFileAttrs: Record<string, string> = {}
+
+      if (iRef) {
+        const basePath = result.filePath.replace(/([\\/])\d+_\d+([\\/])/,
+          (_, s1, s2) => `${s1}${iRef.w}_${iRef.h}${s2}`)
+        const baseContent = await window.electronAPI.readTextFile(basePath)
+        if (baseContent) {
+          const { rootNode: baseRoot, confAttrs: baseAttrs } = parseXml(baseContent)
+          parsed = overrideAttrs ? { ...baseRoot, attrs: { ...baseRoot.attrs, ...overrideAttrs } } : baseRoot
+          attrs = baseAttrs
+          resolvedIncludeRef = iRef
+          resolvedIncludeFileAttrs = parseXml(result.content).confAttrs
+        }
+      }
+
       const res = parseResolution(result.filePath)
       clearImgCache()
       imagePendingRef.current.clear()
@@ -165,6 +279,8 @@ export default function App() {
       setHistory([{ rootNode: parsed, confAttrs: attrs }])
       setHistoryIndex(0)
       setImageCache({})
+      setIncludeRef(resolvedIncludeRef)
+      setIncludeFileAttrs(resolvedIncludeFileAttrs)
     } catch (err) {
       alert('Failed to reload XML: ' + (err as Error).message)
     }
@@ -179,18 +295,43 @@ export default function App() {
 
   const saveFile = useCallback(async () => {
     if (!rootNode) return
-    const xml = serializeXml(rootNode, confAttrs)
+    const xml = includeRef
+      ? serializeIncludeXml(includeRef, { Name: rootNode.attrs.Name ?? 'DefaultProject', X: rootNode.attrs.X ?? '0', Y: rootNode.attrs.Y ?? '0' }, includeFileAttrs)
+      : serializeXml(rootNode, confAttrs)
     const saved = await window.electronAPI.saveFile(filePath ?? '', xml)
     if (saved) { setFilePath(saved); triggerSaveSuccess() }
-  }, [rootNode, confAttrs, filePath, triggerSaveSuccess])
+  }, [rootNode, confAttrs, filePath, includeRef, includeFileAttrs, triggerSaveSuccess])
   // ── Save As ───────────────────────────────────────────────────────────────
   const saveFileAs = useCallback(async () => {
     if (!rootNode) return
-    const xml = serializeXml(rootNode, confAttrs)
+    const xml = includeRef
+      ? serializeIncludeXml(includeRef, { Name: rootNode.attrs.Name ?? 'DefaultProject', X: rootNode.attrs.X ?? '0', Y: rootNode.attrs.Y ?? '0' }, includeFileAttrs)
+      : serializeXml(rootNode, confAttrs)
     // Pass empty string so the main process always opens a Save dialog
     const saved = await window.electronAPI.saveFile('', xml)
     if (saved) { setFilePath(saved); triggerSaveSuccess() }
-  }, [rootNode, confAttrs, triggerSaveSuccess])
+  }, [rootNode, confAttrs, includeRef, includeFileAttrs, triggerSaveSuccess])
+
+  // ── Save to both current file and mirror in TDKm_dev ─────────────────────
+  const mirrorSaveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveMirrorFile = useCallback(async () => {
+    if (!rootNode || !filePath) return
+    const xml = includeRef
+      ? serializeIncludeXml(includeRef, { Name: rootNode.attrs.Name ?? 'DefaultProject', X: rootNode.attrs.X ?? '0', Y: rootNode.attrs.Y ?? '0' }, includeFileAttrs)
+      : serializeXml(rootNode, confAttrs)
+    // Save current file first
+    const saved = await window.electronAPI.saveFile(filePath, xml)
+    if (!saved) { alert('Save failed for current file'); return }
+    // Save mirror to TDKm_dev
+    const result = await window.electronAPI.saveMirrorFile(filePath, xml, resourceBasePath)
+    if (result?.success) {
+      setMirrorSaveSuccess(true)
+      if (mirrorSaveSuccessTimerRef.current) clearTimeout(mirrorSaveSuccessTimerRef.current)
+      mirrorSaveSuccessTimerRef.current = setTimeout(() => setMirrorSaveSuccess(false), 3000)
+    } else {
+      alert('Mirror save failed: ' + (result?.error ?? 'unknown error'))
+    }
+  }, [rootNode, confAttrs, filePath, includeRef, includeFileAttrs, resourceBasePath])
   // ── Menu IPC ──────────────────────────────────────────────────────────────
   useEffect(() => {
     const off1 = window.electronAPI.onMenuOpen(openFile)
@@ -254,14 +395,10 @@ export default function App() {
         if (e.key === 'ArrowUp')    { dy = -delta; e.preventDefault() }
         if (e.key === 'ArrowDown')  { dy =  delta; e.preventDefault() }
         if (dx !== 0 || dy !== 0) {
-          updateNode(selectedId, (n) => ({
-            ...n,
-            attrs: {
-              ...n.attrs,
-              X: String((parseFloat(n.attrs.X ?? '0') || 0) + dx),
-              Y: String((parseFloat(n.attrs.Y ?? '0') || 0) + dy),
-            },
-          }))
+          updateNode(selectedId, (n) => {
+            const { x, y } = getGeom(n)
+            return { ...n, attrs: applyMove(n, x + dx, y + dy) }
+          })
         }
         // Delete / Backspace: remove selected node (skip when typing in an input)
         if ((e.key === 'Delete' || e.key === 'Backspace') && !e.shiftKey) {
@@ -306,10 +443,16 @@ export default function App() {
         canUndo={historyIndex > 0}
         canRedo={historyIndex < history.length - 1}
         onOpen={openFile}
+        onOpenUiFolder={openFileInUiDir}
+        onPickFaceMain={() => pickImgForNodeInDir('face/main')}
+        onPickFace={() => pickImgForNodeInDir('face')}
+        hasSelectedNode={!!selectedId}
         onRefresh={refreshFile}
         onSave={saveFile}
         onSaveAs={saveFileAs}
         saveSuccess={saveSuccess}
+        onSaveMirror={saveMirrorFile}
+        mirrorSaveSuccess={mirrorSaveSuccess}
         onUndo={undo}
         onRedo={redo}
         onZoomChange={setZoom}

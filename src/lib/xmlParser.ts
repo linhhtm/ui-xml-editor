@@ -46,6 +46,10 @@ function parseCommentBlock(text: string): UiNode[] {
 export interface ParseResult {
   rootNode: UiNode
   confAttrs: Record<string, string>
+  /** Present when the file uses <Include W="..." H="..." /> pattern */
+  includeRef?: { w: number; h: number }
+  /** Attrs of the <KmUiNode Name="DefaultProject"> override in an Include-type file */
+  overrideAttrs?: Record<string, string>
 }
 
 export function parseXml(xmlText: string): ParseResult {
@@ -62,11 +66,40 @@ export function parseXml(xmlText: string): ParseResult {
     confAttrs[a.name] = a.value
   }
 
-  let rootNode: UiNode | null = null
+  // Collect all element children
+  const elementChildren: Element[] = []
   conf.childNodes.forEach((child) => {
-    if (!rootNode && child.nodeType === Node.ELEMENT_NODE) {
-      rootNode = domToNode(child as Element, false)
+    if (child.nodeType === Node.ELEMENT_NODE) elementChildren.push(child as Element)
+  })
+
+  // Detect Include pattern: first element child is <Include W="..." H="..." />
+  if (elementChildren.length >= 1 && elementChildren[0].tagName === 'Include') {
+    const w = parseInt(elementChildren[0].getAttribute('W') ?? '0')
+    const h = parseInt(elementChildren[0].getAttribute('H') ?? '0')
+    const overrideEl = elementChildren.find(
+      (el) => el.tagName === 'KmUiNode' && el.getAttribute('Name') === 'DefaultProject'
+    )
+    const overrideAttrs: Record<string, string> = {}
+    if (overrideEl) {
+      for (const a of Array.from(overrideEl.attributes)) {
+        overrideAttrs[a.name] = a.value
+      }
     }
+    // Placeholder rootNode — App.tsx will replace this after loading the base file
+    const placeholder: UiNode = {
+      id: generateId(),
+      tagName: 'KmUiNode',
+      attrs: { Name: 'DefaultProject' },
+      children: [],
+      commented: false,
+    }
+    return { rootNode: placeholder, confAttrs, includeRef: { w, h }, overrideAttrs }
+  }
+
+  // Normal case — first element child is the root KmUiNode
+  let rootNode: UiNode | null = null
+  elementChildren.forEach((el) => {
+    if (!rootNode) rootNode = domToNode(el, false)
   })
 
   if (!rootNode) throw new Error('No root KmUiNode found in XML')
@@ -141,4 +174,26 @@ export function serializeXml(
     .join(' ')
   const nodeXml = serializeNode(rootNode, '    ')
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>\n<UiInfoConf ${confAttrStr}>\n${nodeXml}\n</UiInfoConf>`
+}
+
+/** Serialize back to the Include-override format used by non-base resolutions.
+ *  Only saves the <Include> reference and the DefaultProject position override. */
+export function serializeIncludeXml(
+  includeRef: { w: number; h: number },
+  overrideAttrs: Record<string, string>,
+  confAttrs: Record<string, string>
+): string {
+  const confAttrStr = Object.entries(confAttrs)
+    .map(([k, v]) => `${k}="${esc(v)}"`)
+    .join(' ')
+  const overrideAttrStr = Object.entries(overrideAttrs)
+    .map(([k, v]) => `${k}="${esc(v)}"`)
+    .join(' ')
+  return [
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>',
+    `<UiInfoConf ${confAttrStr}>`,
+    `    <Include W="${includeRef.w}" H="${includeRef.h}" />`,
+    `    <KmUiNode ${overrideAttrStr} />`,
+    '</UiInfoConf>',
+  ].join('\n')
 }

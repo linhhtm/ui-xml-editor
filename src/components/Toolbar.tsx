@@ -7,10 +7,16 @@ interface ToolbarProps {
   canRedo: boolean
   tool: 'move' | 'select'
   saveSuccess?: boolean
+  mirrorSaveSuccess?: boolean
+  hasSelectedNode: boolean
   onOpen: () => void
+  onOpenUiFolder: () => void
+  onPickFaceMain: () => void
+  onPickFace: () => void
   onRefresh: () => void
   onSave: () => void
   onSaveAs: () => void
+  onSaveMirror: () => void
   onUndo: () => void
   onRedo: () => void
   onZoomChange: (z: number) => void
@@ -24,8 +30,9 @@ const GRID_OPTIONS = [1, 2, 4, 8, 16]
 
 export default function Toolbar({
   filePath, resolution, zoom, gridSize,
-  canUndo, canRedo, tool, saveSuccess,
-  onOpen, onRefresh, onSave, onSaveAs, onUndo, onRedo,
+  canUndo, canRedo, tool, saveSuccess, mirrorSaveSuccess, hasSelectedNode,
+  onOpen, onOpenUiFolder, onPickFaceMain, onPickFace,
+  onRefresh, onSave, onSaveAs, onSaveMirror, onUndo, onRedo,
   onZoomChange, onGridChange, onToolChange, onOpenConverter,
 }: ToolbarProps) {
 
@@ -33,9 +40,11 @@ export default function Toolbar({
   return (
     <div className="toolbar">
       <button className="primary" onClick={onOpen} title="Ctrl+O">📂 Open</button>
+      <button onClick={onOpenUiFolder} title="Open XML from conf/chs/ui">📁 UI Folder</button>
       <button onClick={onRefresh} disabled={!filePath} title="Reload file from disk">🔄 Refresh</button>
       <button onClick={onSave} disabled={!filePath} title="Ctrl+S">{saveSuccess ? '✅' : '💾'} Save</button>
       <button onClick={onSaveAs} disabled={!filePath} title="Ctrl+Shift+S">💾 Save As…</button>
+      <button onClick={onSaveMirror} disabled={!filePath} title="Save to same path inside TDKm_dev">{mirrorSaveSuccess ? '✅' : '📋'} Save to Dev</button>
       <div className="toolbar-sep" />
       <button onClick={onUndo} disabled={!canUndo} title="Ctrl+Z">↩ Undo</button>
       <button onClick={onRedo} disabled={!canRedo} title="Ctrl+Y">↪ Redo</button>
@@ -54,6 +63,8 @@ export default function Toolbar({
       </button>
       <div className="toolbar-sep" />
       <button onClick={onOpenConverter} title="Image Converter">🖼 Convert</button>
+      <button onClick={onPickFaceMain} disabled={!hasSelectedNode} title="Pick image from face/main for selected node">🖼 face/main</button>
+      <button onClick={onPickFace} disabled={!hasSelectedNode} title="Pick image from face for selected node">🖼 face</button>
       <div className="toolbar-sep" />
       <select
         value={zoom}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { UiNode, isVisual, nodeColor, getNum } from '../types/UiNode'
+import { UiNode, isVisual, nodeColor, getGeom, applyMove, applyResize } from '../types/UiNode'
 import { rootScreenRect, childScreenRect, snap } from '../lib/coordinator'
 import { NodeTemplate, buildNodeFromTemplate } from './ComponentPalette'
 import { loadImg } from '../lib/imgLoader'
@@ -85,10 +85,7 @@ function buildRects(
   out: NodeRect[]
 ) {
   if (!isVisual(node)) return
-  const nx = getNum(node, 'X')
-  const ny = getNum(node, 'Y')
-  const nw = getNum(node, 'W')
-  const nh = getNum(node, 'H')
+  const { x: nx, y: ny, w: nw, h: nh } = getGeom(node)
 
   const rect = isRoot
     ? rootScreenRect(nx, ny, nw, nh)
@@ -227,6 +224,7 @@ export default function Canvas({
       const rect = rects.find((r) => r.node.id === nodeId)
       if (!rect) return
       const { gx, gy } = toGameCoords(e.clientX, e.clientY)
+      const { x: nx, y: ny, w: nw, h: nh } = getGeom(rect.node)
 
       dragRef.current = {
         type: 'resize',
@@ -234,10 +232,10 @@ export default function Canvas({
         handle,
         startMouseX: gx,
         startMouseY: gy,
-        startNodeX: getNum(rect.node, 'X'),
-        startNodeY: getNum(rect.node, 'Y'),
-        startNodeW: getNum(rect.node, 'W'),
-        startNodeH: getNum(rect.node, 'H'),
+        startNodeX: nx,
+        startNodeY: ny,
+        startNodeW: nw,
+        startNodeH: nh,
       }
     },
     [rects, toGameCoords]
@@ -285,21 +283,24 @@ export default function Canvas({
             const startPositions: Record<string, { x: number; y: number }> = {}
             for (const id of curIds) {
               const r = rects.find((r) => r.node.id === id)
-              if (r) startPositions[id] = { x: getNum(r.node, 'X'), y: getNum(r.node, 'Y') }
+              if (r) {
+                const { x, y } = getGeom(r.node)
+                startPositions[id] = { x, y }
+              }
             }
             dragRef.current = {
               type: 'multi-move', nodeId: targetRect.node.id,
               startMouseX: gx, startMouseY: gy,
-              startNodeX: getNum(targetRect.node, 'X'), startNodeY: getNum(targetRect.node, 'Y'),
-              startNodeW: getNum(targetRect.node, 'W'), startNodeH: getNum(targetRect.node, 'H'),
+              startNodeX: getGeom(targetRect.node).x, startNodeY: getGeom(targetRect.node).y,
+              startNodeW: getGeom(targetRect.node).w, startNodeH: getGeom(targetRect.node).h,
               startPositions,
             }
           } else {
             dragRef.current = {
               type: 'move', nodeId: targetRect.node.id,
               startMouseX: gx, startMouseY: gy,
-              startNodeX: getNum(targetRect.node, 'X'), startNodeY: getNum(targetRect.node, 'Y'),
-              startNodeW: getNum(targetRect.node, 'W'), startNodeH: getNum(targetRect.node, 'H'),
+              startNodeX: getGeom(targetRect.node).x, startNodeY: getGeom(targetRect.node).y,
+              startNodeW: getGeom(targetRect.node).w, startNodeH: getGeom(targetRect.node).h,
             }
           }
         }
@@ -323,7 +324,7 @@ export default function Canvas({
         const ny = snap(ds.startNodeY + rawDy, gridSize)
         onNodeUpdate(ds.nodeId, (n) => ({
           ...n,
-          attrs: { ...n.attrs, X: String(nx), Y: String(ny) },
+          attrs: applyMove(n, nx, ny),
         }))
       } else {
         // Resize
@@ -336,7 +337,7 @@ export default function Canvas({
         if (h.includes('e')) { w = Math.max(1, snap(ds.startNodeW + dx, gridSize)) }
         onNodeUpdate(ds.nodeId, (n) => ({
           ...n,
-          attrs: { ...n.attrs, X: String(x), Y: String(y), W: String(Math.round(w)), H: String(Math.round(hh)) },
+          attrs: applyResize(n, x, y, w, hh),
         }))
       }
     },

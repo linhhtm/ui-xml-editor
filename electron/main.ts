@@ -123,14 +123,83 @@ ipcMain.handle('dialog:saveFile', async (_, { filePath, content }: { filePath: s
   return newPath
 })
 
-// ── IPC: pick .img file (for import dialog) ───────────────────────────────────
+// ── IPC: save mirror file to TDKm_dev ────────────────────────────────────────
+ipcMain.handle('fs:saveMirrorFile', async (_, {
+  filePath,
+  content,
+  resourceBasePath,
+}: { filePath: string; content: string; resourceBasePath: string }) => {
+  try {
+    const normalizedFile = path.resolve(filePath)
+    const normalizedBase = path.resolve(resourceBasePath)
+    if (!normalizedFile.startsWith(normalizedBase)) {
+      return { success: false, error: 'File is not under the resource base path' }
+    }
+    const relPath = normalizedFile.slice(normalizedBase.length).replace(/^[/\\]/, '')
+    const parentDir = path.dirname(normalizedBase)
+    const mirrorPath = join(parentDir, 'TDKm_dev', relPath)
+    await mkdir(path.dirname(mirrorPath), { recursive: true })
+    await writeFile(mirrorPath, content, 'utf-8')
+    return { success: true, mirrorPath }
+  } catch (err) {
+    return { success: false, error: (err as Error).message }
+  }
+})
+
+// ── IPC: pick .img / .png file (for import dialog) ──────────────────────────
 ipcMain.handle('dialog:pickImg', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog({
-    filters: [{ name: 'IMG Files', extensions: ['img'] }],
+    filters: [
+      { name: 'Image Files', extensions: ['img', 'png'] },
+      { name: 'IMG Files', extensions: ['img'] },
+      { name: 'PNG Images', extensions: ['png'] },
+    ],
     properties: ['openFile'],
   })
   if (canceled || filePaths.length === 0) return null
   return filePaths[0]
+})
+
+// ── IPC: open XML file dialog starting at a specific directory ───────────────
+ipcMain.handle('dialog:openXmlInDir', async (_, defaultDir: string) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    defaultPath: defaultDir,
+    filters: [{ name: 'XML Files', extensions: ['xml'] }],
+    properties: ['openFile'],
+  })
+  if (canceled || filePaths.length === 0) return null
+  const filePath = filePaths[0]
+  const content = await readFile(filePath, 'utf-8')
+  return { filePath, content }
+})
+
+// ── IPC: pick .img / .png file starting at a specific directory ──────────────
+ipcMain.handle('dialog:pickImgInDir', async (_, defaultDir: string) => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    defaultPath: defaultDir,
+    filters: [
+      { name: 'Image Files', extensions: ['img', 'png'] },
+      { name: 'IMG Files', extensions: ['img'] },
+      { name: 'PNG Images', extensions: ['png'] },
+    ],
+    properties: ['openFile'],
+  })
+  if (canceled || filePaths.length === 0) return null
+  return filePaths[0]
+})
+
+// ── IPC: read any file as a data URL ─────────────────────────────────────────
+ipcMain.handle('fs:readFileAsDataUrl', async (_, absPath: string) => {
+  try {
+    const data = await readFile(absPath)
+    const ext = path.extname(absPath).toLowerCase()
+    const mime = ext === '.png' ? 'image/png'
+      : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
+      : 'application/octet-stream'
+    return `data:${mime};base64,${data.toString('base64')}`
+  } catch {
+    return null
+  }
 })
 
 // ── IPC: load .img → PNG data URL ─────────────────────────────────────────────

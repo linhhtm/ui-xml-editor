@@ -5,10 +5,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveFile: (filePath: string, content: string) =>
     ipcRenderer.invoke('dialog:saveFile', { filePath, content }),
   pickImg: () => ipcRenderer.invoke('dialog:pickImg'),
+  openXmlInDir: (defaultDir: string) => ipcRenderer.invoke('dialog:openXmlInDir', defaultDir),
+  pickImgInDir: (defaultDir: string) => ipcRenderer.invoke('dialog:pickImgInDir', defaultDir),
   loadImg: (imgRelPath: string, basePath: string) =>
     ipcRenderer.invoke('img:load', { imgRelPath, basePath }),
   readTextFile: (absPath: string) =>
     ipcRenderer.invoke('fs:readTextFile', absPath),
+  readFileAsDataUrl: (absPath: string) =>
+    ipcRenderer.invoke('fs:readFileAsDataUrl', absPath),
+  saveMirrorFile: (filePath: string, content: string, resourceBasePath: string) =>
+    ipcRenderer.invoke('fs:saveMirrorFile', { filePath, content, resourceBasePath }),
 
   onMenuOpen: (cb: () => void) => {
     ipcRenderer.on('menu:open', cb)

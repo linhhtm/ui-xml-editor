@@ -16,11 +16,12 @@ interface PropsPanelProps {
 
 // ── Attribute categories ──────────────────────────────────────────────────────
 const POS_SIZE = ['X', 'Y', 'W', 'H']
+const RECT_POS = ['LEFT', 'TOP', 'RIGHT', 'BOTTOM']
 const IMG_ATTRS = ['IMG']
 const TEXT_ATTRS = ['TEXT', 'ALIGN', 'VALIGN', 'LINE_INTERVAL', 'TRANPARENT']
 const INTERACTION_ATTRS = ['HINT', 'BEGIN', 'STOP']
 const IDENTITY_ATTRS = ['Name']
-const SKIP_ATTRS = new Set([...POS_SIZE, ...IMG_ATTRS, ...TEXT_ATTRS, ...INTERACTION_ATTRS, ...IDENTITY_ATTRS])
+const SKIP_ATTRS = new Set([...POS_SIZE, ...RECT_POS, ...IMG_ATTRS, ...TEXT_ATTRS, ...INTERACTION_ATTRS, ...IDENTITY_ATTRS])
 // Elements that always show the Text section even when TEXT attr is absent
 const TEXT_CAPABLE_TAGS = new Set(['KmUiLabel', 'KmUiButton', 'KmUiCheck', 'KmUiEdit', 'KmUiComboBox'])
 
@@ -56,9 +57,17 @@ export default function PropertiesPanel({
       onCommit()
       // Load the image immediately
       const key = `${resourceBasePath}|${rel}`
-      loadImg(rel, resourceBasePath).then((dataUrl) => {
-        if (dataUrl) onImageLoaded(key, dataUrl)
-      })
+      const isPng = absPath.toLowerCase().endsWith('.png')
+      if (isPng) {
+        // For PNG files picked directly, read as data URL without going through img:load
+        window.electronAPI.readFileAsDataUrl(absPath).then((dataUrl) => {
+          if (dataUrl) onImageLoaded(key, dataUrl)
+        })
+      } else {
+        loadImg(rel, resourceBasePath).then((dataUrl) => {
+          if (dataUrl) onImageLoaded(key, dataUrl)
+        })
+      }
     })
   }
 
@@ -110,7 +119,7 @@ export default function PropertiesPanel({
         </NumRow>
       </div>
 
-      {/* Position & Size */}
+      {/* Position & Size — standard X/Y/W/H */}
       {(node.attrs.X !== undefined || node.attrs.W !== undefined) && (
         <div className="props-section">
           <div className="props-section-title">Position &amp; Size</div>
@@ -122,6 +131,30 @@ export default function PropertiesPanel({
                   <input
                     className="prop-input prop-input-num"
                     type="number"
+                    value={node.attrs[k] ?? '0'}
+                    onChange={(e) => setAttr(k, e.target.value)}
+                    onBlur={onCommit}
+                  />
+                </div>
+              ) : null
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Position & Size — RECT LEFT/TOP/RIGHT/BOTTOM */}
+      {(node.attrs.LEFT !== undefined || node.attrs.RIGHT !== undefined) && (
+        <div className="props-section">
+          <div className="props-section-title">Position &amp; Size</div>
+          <div className="prop-xywh">
+            {['LEFT', 'TOP', 'RIGHT', 'BOTTOM'].map((k) =>
+              node.attrs[k] !== undefined ? (
+                <div key={k} className="prop-xywh-item">
+                  <label>{k[0]}</label>
+                  <input
+                    className="prop-input prop-input-num"
+                    type="number"
+                    title={k}
                     value={node.attrs[k] ?? '0'}
                     onChange={(e) => setAttr(k, e.target.value)}
                     onBlur={onCommit}

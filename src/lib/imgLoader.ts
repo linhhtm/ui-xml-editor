@@ -6,8 +6,12 @@ declare global {
       openFile: (filePath?: string) => Promise<{ filePath: string; content: string } | null>
       saveFile: (filePath: string, content: string) => Promise<string | null>
       pickImg: () => Promise<string | null>
+      openXmlInDir: (defaultDir: string) => Promise<{ filePath: string; content: string } | null>
+      pickImgInDir: (defaultDir: string) => Promise<string | null>
       loadImg: (imgRelPath: string, basePath: string) => Promise<string | null>
       readTextFile: (absPath: string) => Promise<string | null>
+      readFileAsDataUrl: (absPath: string) => Promise<string | null>
+      saveMirrorFile: (filePath: string, content: string, resourceBasePath: string) => Promise<{ success: boolean; mirrorPath?: string; error?: string }>
       onMenuOpen: (cb: () => void) => () => void
       onMenuSave: (cb: () => void) => () => void
       onMenuSaveAs: (cb: () => void) => () => void
